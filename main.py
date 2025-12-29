@@ -17,8 +17,8 @@ from PIL import Image
 
 
 logger = logging.getLogger(__name__)
-# Test ip "8110402735:AAF1OH2TWQwNa1SRXwQpZm4bBhtWHMAWhHY"
-bot = Bot("8058533681:AAEhTclcmE4zii78oepoyGr5z_OMBWhrYik"
+# Test ip "8058533681:AAEhTclcmE4zii78oepoyGr5z_OMBWhrYik"
+bot = Bot("8110402735:AAF1OH2TWQwNa1SRXwQpZm4bBhtWHMAWhHY"
     ,
     default = DefaultBotProperties(
         parse_mode=ParseMode.HTML
@@ -36,11 +36,19 @@ size_grid = ["6хл", "6xл", "6хl", "6xl", "5хл", "5xл", "5хl", "5xl","4х
              "4хс", "4xс", "4хc", "4xc", "4хs", "4xs", "5хс", "5xс", "5хc", "5xc", "5хs", "5xs",
              "6хс", "6xс", "6хc", "6xc", "6хs", "6xs"]
 
-def barcode_reader(barcode_bytes):
-    barcode_image = imageio.imread(barcode_bytes, ".jpg")
-    barcode_array = np.array(barcode_image)
-    for obj in pyzbar.decode(barcode_array):
+def image_reader(image_bytes: bytes) -> str:
+    byte_image = imageio.imread(image_bytes, ".jpg")
+    image_array = np.array(byte_image)
+    for obj in pyzbar.decode(image_array):
         return obj.data
+    return None
+
+
+
+def data_searcher(image: Image.Image) -> str:
+    image_array = np.array(image)
+    for obj in pyzbar.decode(image_array):
+        return obj.type
     return None
 
 
@@ -64,19 +72,33 @@ def normis_size(size: str) -> str:
     if size in ["6хс", "6xс", "6хc", "6xc", "6хs", "6xs"]: new_size="6XS"
     return new_size
 
-def image_processing(image_bytes: bytes) -> bytes:
+
+def barcode_processing(image_bytes: bytes) -> bytes:
     with Image.open(io.BytesIO(image_bytes)) as img:
         if img.mode != 'RGB':
             img = img.convert('RGB')
 
         width, height = img.size
 
-        # Определяем область со штрихкодом (центр изображения)
-        content_top = max(0, int(height * 0.3))
-        content_bottom = min(height, int(height * 0.6))
+        if data_searcher(img) == "QRCODE":
+            print("QR!!!")
+            img = img.transpose(Image.Transpose.ROTATE_90)
 
-        # Обрезаем область с контентом
-        content_img = img.crop((0, content_top, width, content_bottom))
+            # Обрезаем область с контентом
+            content_img = img.crop((
+                height * 0.15,
+                width * 0.2,
+                height * 0.6,
+                width * 0.8))
+
+        else:
+            # Определяем область со штрихкодом (центр изображения)
+            content_top = max(0, int(height * 0.3))
+            content_bottom = min(height, int(height * 0.6))
+
+            # Обрезаем область с контентом
+            content_img = img.crop((0, content_top, width, content_bottom))
+
         content_width, content_height = content_img.size
 
         # Рассчитываем целевую высоту для соотношения 3:2
@@ -95,6 +117,7 @@ def image_processing(image_bytes: bytes) -> bytes:
         img_byte_arr = io.BytesIO()
         result_img.save(img_byte_arr, format='JPEG', quality=90)  # Используем JPEG для уменьшения размера
         return img_byte_arr.getvalue()
+
 
 def malomerat(s2, s1):
 
@@ -202,7 +225,7 @@ async def output(message: types.Message):
                 while barcode_data is None:
                     barcode = await bot.get_file(response[-1][num_photo])
                     barcode_bytes = await bot.download(barcode)
-                    barcode_data = barcode_reader(barcode_bytes)
+                    barcode_data = image_reader(barcode_bytes)
                     num_photo += 1
                     if num_photo == len(response[-1]):
                         break
@@ -266,7 +289,6 @@ async def output(message: types.Message):
 @dp.message(F.photo)
 async def handle_photo(message: types.Message):
     try:
-        print(message.caption)
         file_id = message.photo[-1].file_id
 
         # Скачиваем файл
@@ -274,7 +296,7 @@ async def handle_photo(message: types.Message):
         image_bytes = await bot.download(file)
 
         # Обрабатываем изображение
-        cropped_image = await asyncio.to_thread(image_processing, image_bytes.read())
+        cropped_image = await asyncio.to_thread(barcode_processing, image_bytes.read())
 
         # Отправляем результат
         result_file = BufferedInputFile(cropped_image, filename="barcode_cropped.jpg")
