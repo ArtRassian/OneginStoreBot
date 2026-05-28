@@ -169,7 +169,6 @@ async def album_handler(messages: list[types.Message]):
             data.append([tex, photo])
         inp += 1
 
-
 ### База Данных [[размеры][Написы] "+Изнач текст" [ID фото]
 
 @dp.message(Command("start"))
@@ -195,7 +194,7 @@ async def changelog(message: types.Message, ):
 async def changelog(message: types.Message, ):
     global data
     album_builder = MediaGroupBuilder(caption="Сообщение с данными фотографиями успешно удаленно "
-                                              "из базы данных, при возможности перешлите оригинал данный оригинал разработчикам")
+                                              "из базы данных, при возможности перешлите данный оригинал разработчикам")
     for ph in data[0][-1]:
         album_builder.add_photo(media=ph)
 
