@@ -4,7 +4,7 @@
 карточки товаров из очереди (storage.queue).
 """
 
-from aiogram import Router, types
+from aiogram import Router, types, F
 from aiogram.filters import Command
 from aiogram.utils.media_group import MediaGroupBuilder
 
@@ -12,13 +12,19 @@ from handlers.barcode_utils import image_reader
 from config import BOT_VERSION
 from handlers.sizes import normis_size, malomerat
 from handlers.storage import queue
+from handlers.excel_reader import load_sheets_set, add_sheet
 
+from aiogram.fsm.context import FSMContext
+
+from handlers.states import SheetStates
+
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
 router = Router()
 
 
 @router.message(Command("start"))
-async def start_cmd(message: types.Message) -> None:
-    await message.answer("Бот успешно работает на данный момент!")
+async def start_cmd(message: types.Message):
+    await message.answer("Бот успешно работает на данный момент!",  reply_markup=main_keyboard)
 
 
 @router.message(Command("count"))
@@ -35,6 +41,34 @@ async def count_cmd(message: types.Message) -> None:
 async def version_cmd(message: types.Message) -> None:
     await message.answer(BOT_VERSION)
 
+
+@router.message(Command("print_sheets"))
+async def get_sheets(message: types.Message) -> None:
+    if (load_sheets_set() == {} ):
+        await message.answer("Список пуст, заполните его скорее! ")
+        return
+    out = ""
+    for x in load_sheets_set():
+        out += x + "\n"
+    await message.answer(f"Сейчас обрабатываются следующие листы:\n{out}")
+
+
+@router.message(Command("add_sheet"))
+async def add_sheet_cmd(message: types.Message, state: FSMContext):
+    await message.answer("Напиши название новой таблицы (листа)")
+    await state.set_state(SheetStates.waiting_for_sheet_name)
+
+
+@router.message(SheetStates.waiting_for_sheet_name)
+async def process_sheet_name(message: types.Message, state: FSMContext):
+    sheet_name = message.text
+    add_sheet(sheet_name.strip())
+    await state.clear()
+    await message.answer(f"Лист «{sheet_name}» добавлен")
+
+@router.message(F.text.startswith("#"))
+async def product_code_handler(message: types.Message):
+    
 
 @router.message(Command("delete_last_message"))
 async def delete_last_message_cmd(message: types.Message) -> None:
@@ -148,3 +182,14 @@ async def output_cmd(message: types.Message) -> None:
         )
     finally:
         await count_cmd(message)
+
+main_keyboard = ReplyKeyboardMarkup(
+    keyboard=[
+        [KeyboardButton(text="Вывести БД"), KeyboardButton(text="Найти размеры по коду")],
+    ],
+    resize_keyboard=True,
+)
+
+@router.message(F.text == "Вывести БД")
+async def my_servers_handler(message: types.Message):
+    ...
