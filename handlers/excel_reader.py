@@ -101,6 +101,7 @@ def normalize_product_code(value: str) -> str:
     if not code:
         return ""
 
+    code = code.replace(",", ".")
     if not code.startswith("#"):
         code = f"#{code}"
 
@@ -121,6 +122,8 @@ def is_product_code(value: object) -> bool:
         return False
 
     raw_value = str(value).strip()
+
+
 
     # При автоматическом переборе таблицы требуем, чтобы решётка
     # действительно присутствовала в самой ячейке.

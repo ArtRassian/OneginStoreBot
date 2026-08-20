@@ -22,6 +22,7 @@ from handlers.photo import (
     rebuild_search_index,
     router as photo_router,
 )
+from bot_instance import bot
 
 
 def configure_logging() -> None:
@@ -121,13 +122,6 @@ async def main() -> None:
     """
     Подготавливает приложение и запускает polling.
     """
-
-    bot = Bot(
-        token=BOT_TOKEN,
-        default=DefaultBotProperties(
-            parse_mode=ParseMode.HTML,
-        ),
-    )
 
     dispatcher = create_dispatcher()
 

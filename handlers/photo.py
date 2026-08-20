@@ -5,9 +5,12 @@ import html
 import logging
 
 from aiogram import F, Router, types
-from aiogram.types import FSInputFile
+from aiogram.types import FSInputFile, BufferedInputFile
+
+from bot_instance import bot
 
 import config
+from handlers.barcode_utils import barcode_processing
 from handlers.database import ProductRepository
 from handlers.embedding import (
     ProductMatch,
@@ -18,7 +21,6 @@ from handlers.embedding import (
 
 logger = logging.getLogger(__name__)
 router = Router()
-
 
 # SQLite является постоянным хранилищем товаров.
 repository = ProductRepository(
@@ -143,41 +145,61 @@ async def handle_photo(
     3. Повторяет сообщение пользователя с кодом товара.
     4. Отправляет карточку найденного товара.
     """
-    try:
-        if len(search_index) == 0:
-            rebuild_search_index()
+    if not message.caption:
+        try:
+            file_id = message.photo[-1].file_id
 
-        match = await find_most_similar_product(
-            message
-        )
+            # Скачиваем файл
+            file = await bot.get_file(file_id)
+            image_bytes = await bot.download(file)
 
-        if match is None:
-            await message.answer(
-                "Похожий товар не найден."
-            )
+            # Обрабатываем изображение
+            cropped_image = await asyncio.to_thread(barcode_processing, image_bytes.read())
+
+            # Отправляем результат
+            result_file = BufferedInputFile(cropped_image, filename="barcode_cropped.jpg")
+            await message.answer_photo(result_file)
             return
 
-        logger.info(
-            "По фотографии найден товар %s, схожесть %.4f",
-            match.product.code,
-            match.similarity,
-        )
+        except Exception as e:
+            logger.error(f"Ошибка обработки изображения: {str(e)}", exc_info=True)
+            await message.answer("⚠️ Произошла ошибка при обработке.")
+    else:
+        try:
+            if len(search_index) == 0:
+                rebuild_search_index()
 
-        await send_product_card(
-            message=message,
-            match=match,
-        )
+            match = await find_most_similar_product(
+                message
+            )
 
-        await resend_original_photo(
-            message=message,
-            product_code=match.product.code,
-        )
+            if match is None:
+                await message.answer(
+                    "Похожий товар не найден."
+                )
+                return
 
-    except Exception:
-        logger.exception(
-            "Не удалось найти товар по фотографии"
-        )
+            logger.info(
+                "По фотографии найден товар %s, схожесть %.4f",
+                match.product.code,
+                match.similarity,
+            )
 
-        await message.answer(
-            "Не удалось обработать фотографию."
-        )
+            await send_product_card(
+                message=message,
+                match=match,
+            )
+
+            await resend_original_photo(
+                message=message,
+                product_code=match.product.code,
+            )
+
+        except Exception:
+            logger.exception(
+                "Не удалось найти товар по фотографии"
+            )
+
+            await message.answer(
+                "Не удалось обработать фотографию."
+            )
