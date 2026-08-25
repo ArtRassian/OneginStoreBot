@@ -6,18 +6,23 @@
 и запускает polling.
 """
 
+import os
+
+from handlers.embedding import preload_model
+
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
+
 import asyncio
 import logging
 
 import colorlog
-from aiogram import Bot, Dispatcher
-from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
-
-from config import BOT_TOKEN
+from aiogram import Dispatcher
 from handlers import excel_reader
 from handlers.album import router as album_router
 from handlers.commands import router as commands_router
+from handlers.database import prepare_database
 from handlers.photo import (
     rebuild_search_index,
     router as photo_router,
@@ -31,10 +36,10 @@ def configure_logging() -> None:
     """
 
     handler = colorlog.StreamHandler()
-
     handler.setFormatter(
         colorlog.ColoredFormatter(
-            "%(log_color)s%(levelname)s: %(message)s",
+            "%(asctime)s | %(log_color)s%(levelname)-8s%(reset)s | %(name)s | %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
             log_colors={
                 "DEBUG": "cyan",
                 "INFO": "green",
@@ -44,7 +49,6 @@ def configure_logging() -> None:
             },
         )
     )
-
     root_logger = logging.getLogger()
     root_logger.handlers.clear()
     root_logger.addHandler(handler)
@@ -82,63 +86,20 @@ def create_dispatcher() -> Dispatcher:
     return dispatcher
 
 
-async def prepare_database() -> None:
-    """
-    Обновляет SQLite и перестраивает FAISS.
-    Синхронная тяжёлая работа запускается в отдельных потоках,
-    чтобы не блокировать event loop.
-    """
-
-    logger.info("Начинается обновление базы товаров")
-
-    try:
-        await asyncio.to_thread(
-            excel_reader.update_database
-        )
-
-    except Exception:
-        logger.exception(
-            "Не удалось полностью обновить базу. "
-            "Будут использованы ранее сохранённые данные."
-        )
-
-    try:
-        indexed_products = await asyncio.to_thread(
-            rebuild_search_index
-        )
-
-        logger.info(
-            "Поисковый индекс готов: %d товаров",
-            indexed_products,
-        )
-
-    except Exception:
-        logger.exception(
-            "Не удалось построить поисковый индекс"
-        )
-
-
 async def main() -> None:
-    """
-    Подготавливает приложение и запускает polling.
-    """
-
     dispatcher = create_dispatcher()
-
     try:
         await prepare_database()
 
-        logger.info(
-            "Бот запущен и готов к работе"
-        )
+        # Прогреваем модель заранее — синхронная тяжёлая операция
+        # выполняется в отдельном потоке, не блокируя event loop.
+        await asyncio.to_thread(preload_model)
 
+        logger.info("Бот запущен и готов к работе")
         await dispatcher.start_polling(
             bot,
-            allowed_updates=(
-                dispatcher.resolve_used_update_types()
-            ),
+            allowed_updates=dispatcher.resolve_used_update_types(),
         )
-
     finally:
         await bot.session.close()
         logger.info("Сессия Telegram закрыта")

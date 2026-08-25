@@ -1,4 +1,6 @@
-/venv/
 /.idea/
 /beta/
 /.data/
+.env
+__pycache__/
+.venv/

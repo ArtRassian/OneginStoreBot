@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,8 +12,11 @@ import json
 import sqlite3
 from collections.abc import Iterator
 
+import config
 from handlers import excel_reader
+from handlers.embedding import ProductSearchIndex
 
+logger = logging.getLogger(__name__)
 
 @dataclass(slots=True)
 class Product:
@@ -378,3 +383,68 @@ class ProductRepository:
                 row["embedding"]
             ),
         )
+
+    def get_all_codes(self) -> set[str]:
+        """Возвращает множество всех кодов, сохранённых в БД."""
+        with self._connect() as connection:
+            rows = connection.execute("SELECT code FROM products").fetchall()
+        return {row["code"] for row in rows}
+
+
+repository = ProductRepository(
+    config.PRODUCTS_DATABASE_PATH
+)
+
+search_index = ProductSearchIndex(
+    repository=repository
+)
+
+
+async def prepare_database() -> None:
+    """
+    Обновляет SQLite и перестраивает FAISS.
+    Синхронная тяжёлая работа запускается в отдельных потоках,
+    чтобы не блокировать event loop.
+    """
+    logger.info("Начинается обновление базы товаров")
+    try:
+        await asyncio.to_thread(
+            excel_reader.update_database
+        )
+
+    except Exception:
+        logger.warning(
+            "Не удалось полностью обновить базу. "
+            "Будут использованы ранее сохранённые данные."
+        )
+
+    try:
+        indexed_products = await asyncio.to_thread(
+            rebuild_search_index
+        )
+
+        logger.info(
+            "Поисковый индекс готов: %d товаров",
+            indexed_products,
+        )
+
+    except Exception:
+        logger.exception(
+            "Не удалось построить поисковый индекс"
+        )
+
+
+def rebuild_search_index() -> int:
+    """
+    Перестраивает FAISS-индекс из текущего состояния SQLite.
+
+    Функцию необходимо вызывать после обновления базы товаров.
+    """
+    product_count = search_index.rebuild()
+
+    logger.info(
+        "Поисковый индекс обновлён: %d товаров",
+        product_count,
+    )
+
+    return product_count

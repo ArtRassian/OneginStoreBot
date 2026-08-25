@@ -18,7 +18,10 @@ import config
 from handlers.Sheets import Sheet, load_sheets_set
 from handlers.embedding import get_embedding
 
-from handlers.database import ProductRepository
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from handlers.database import ProductRepository
 
 # Читаем до AZ, чтобы не потерять размеры, находящиеся после Z.
 SHEETS_READ_RANGE = "A:AZ"
@@ -741,12 +744,17 @@ def import_products_from_xlsx(
     xlsx_path: str | Path = config.DEFAULT_XLSX_PATH,
     sheets: set[Sheet] | None = None,
     images_directory: str | Path = PRODUCT_IMAGES_DIR,
+    skip_existing: bool = True,
 ) -> int:
     """
     Извлекает фотографии из XLSX, считает эмбеддинги
     и сохраняет товары в SQLite.
 
     Существующие размеры не перезаписываются.
+
+    Если skip_existing=True (по умолчанию), товары, чей код уже есть
+    в БД, полностью пропускаются — фото не читается, эмбеддинг не
+    считается, файл на диск не пишется.
 
     Возвращает количество импортированных товаров.
     """
@@ -783,6 +791,13 @@ def import_products_from_xlsx(
     )
 
     imported = 0
+    skipped = 0
+
+    # Считаем существующие коды один раз, до всех циклов,
+    # чтобы не дёргать SQLite на каждое фото.
+    existing_codes: set[str] = (
+        repository.get_all_codes() if skip_existing else set()
+    )
 
     try:
         for sheet_name in workbook.sheetnames:
@@ -795,7 +810,7 @@ def import_products_from_xlsx(
 
             worksheet = workbook[sheet_name]
 
-            logger.info(
+            logger.debug(
                 "Импорт листа %s",
                 sheet_name,
             )
@@ -837,6 +852,16 @@ def import_products_from_xlsx(
                         sheet_name,
                         row_number,
                     )
+                    continue
+
+                if skip_existing and code in existing_codes:
+                    skipped += 1
+                    # logger.debug(
+                    #     "[%s] строка %d: %s уже есть в БД, пропуск",
+                    #     sheet_name,
+                    #     row_number,
+                    #     code,
+                    # )
                     continue
 
                 try:
@@ -895,8 +920,9 @@ def import_products_from_xlsx(
         workbook.close()
 
     logger.info(
-        "Импорт завершён. Товаров обработано: %d",
+        "Импорт завершён. Новых товаров: %d, пропущено (уже в БД): %d",
         imported,
+        skipped,
     )
 
     return imported
@@ -967,7 +993,7 @@ def update_database() -> None:
             repository=repository,
         )
     except Exception:
-        logger.exception(
+        logger.error(
             "Google Sheets временно недоступен. "
             "Используются последние сохранённые остатки."
         )

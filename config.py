@@ -16,8 +16,8 @@ GOOGLE_SPREADSHEET_ID = os.environ["GOOGLE_SPREADSHEET_ID"]
 # client_email должен иметь доступ к таблице
 SHEETS_API_SCOPES = "https://www.googleapis.com/auth/spreadsheets.readonly"
 
-BOT_TOKEN = os.environ["BOT_TOKEN"]
-BOT_TOKEN_TEST = os.environ.get("BOT_TOKEN_TEST")  # опционально, для тестового бота
+BOT_TOKEN = os.environ["BOT_TOKEN_TEST"]
+# BOT_TOKEN_TEST = os.environ.get("BOT_TOKEN_TEST")  # опционально, для тестового бота
 
 # === Внутренние связи ===
 # === НЕ ТРОГАТЬ ЕСЛИ НЕ ЗНАЕШЬ! ===

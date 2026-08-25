@@ -442,3 +442,11 @@ async def search_products_by_telegram_photo(
         top_k,
         minimum_similarity,
     )
+
+def preload_model() -> None:
+    """
+    Заранее загружает модель в память, чтобы первый запрос
+    пользователя не ждал инициализации модели.
+    """
+    _load_model()
+    logger.info("Модель эмбеддингов загружена и готова")

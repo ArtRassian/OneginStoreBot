@@ -14,6 +14,7 @@ from aiogram.types import FSInputFile
 from aiogram.fsm.context import FSMContext
 from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
 
+from handlers import database
 from handlers.Sheets import add_sheet, delete_sheet, check_sheets
 from handlers.database import ProductRepository
 from handlers.barcode_utils import image_reader
@@ -100,7 +101,7 @@ async def clear_data_cmd(message: types.Message) -> None:
 
 
 @router.message(Command("print"))
-async def output_cmd(message: types.Message) -> None:
+async def print_cmd(message: types.Message) -> None:
     """
     Обрабатывает очередь карточек одну за другой:
       1. ищет штрихкод, перебирая фото карточки, пока не найдёт (или не кончатся фото);
@@ -119,7 +120,7 @@ async def output_cmd(message: types.Message) -> None:
     try:
         for card in queue.all():
 
-            print(card)
+            logger.debug(card)
 
             # Ищем штрихкод, перебирая фото карточки по одному
             num_photo = 0
@@ -181,7 +182,7 @@ async def output_cmd(message: types.Message) -> None:
             queue.outp += 1
 
     except Exception:
-        print("Исполнение прервано по неизвестной причине")
+        logger.error("Исполнение прервано по неизвестной причине")
         await message.answer(
             "Исполнение прервано по неизвестной причине\n"
             "Попробуйте /print ещё раз; в случае если ошибка не проходит удалите первое в очереди"
@@ -422,32 +423,7 @@ async def add_sheet_cmd(
         f"Лист «{html.escape(sheet_name)}» "
         " успешно добавлен."
     )
-    try:
-        await asyncio.to_thread(
-            update_database
-        )
-
-    except Exception:
-        logger.exception(
-            "Не удалось полностью обновить базу. "
-            "Будут использованы ранее сохранённые данные."
-        )
-
-    try:
-        indexed_products = await asyncio.to_thread(
-            rebuild_search_index
-        )
-
-        logger.info(
-            "Поисковый индекс готов: %d товаров",
-            indexed_products,
-        )
-
-    except Exception:
-        logger.exception(
-            "Не удалось построить поисковый индекс"
-        )
-
+    await database.prepare_database()
 
 main_keyboard = ReplyKeyboardMarkup(
     keyboard=[

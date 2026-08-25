@@ -9,9 +9,8 @@ from aiogram.types import FSInputFile, BufferedInputFile
 
 from bot_instance import bot
 
-import config
 from handlers.barcode_utils import barcode_processing
-from handlers.database import ProductRepository
+from handlers.database import ProductRepository, rebuild_search_index, search_index
 from handlers.embedding import (
     ProductMatch,
     ProductSearchIndex,
@@ -22,34 +21,17 @@ from handlers.embedding import (
 logger = logging.getLogger(__name__)
 router = Router()
 
-# SQLite является постоянным хранилищем товаров.
-repository = ProductRepository(
-    config.PRODUCTS_DATABASE_PATH
-)
-
-
-# FAISS загружает эмбеддинги из SQLite
-# для быстрого поиска в оперативной памяти.
-search_index = ProductSearchIndex(
-    repository=repository
-)
-
-
-def rebuild_search_index() -> int:
-    """
-    Перестраивает FAISS-индекс из текущего состояния SQLite.
-
-    Функцию необходимо вызывать после обновления базы товаров.
-    """
-    product_count = search_index.rebuild()
-
-    logger.info(
-        "Поисковый индекс обновлён: %d товаров",
-        product_count,
-    )
-
-    return product_count
-
+# # SQLite является постоянным хранилищем товаров.
+# repository = ProductRepository(
+#     config.PRODUCTS_DATABASE_PATH
+# )
+#
+#
+# # FAISS загружает эмбеддинги из SQLite
+# # для быстрого поиска в оперативной памяти.
+# search_index = ProductSearchIndex(
+#     repository=repository
+# )
 
 async def find_most_similar_product(
     message: types.Message,
