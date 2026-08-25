@@ -170,6 +170,15 @@ class ProductRepository:
 
         sizes = self._normalize_sizes(product.sizes)
 
+        # Храним только имя файла — путь пересобирается при чтении
+        # из текущего PRODUCT_IMAGES_DIR, чтобы БД была переносимой
+        # между машинами (см. _row_to_product).
+        image_filename = (
+            Path(product.image_path).name
+            if product.image_path is not None
+            else None
+        )
+
         with self._connect() as connection:
             connection.execute(
                 """
@@ -194,11 +203,7 @@ class ProductRepository:
                         sizes,
                         ensure_ascii=False,
                     ),
-                    (
-                        str(product.image_path)
-                        if product.image_path is not None
-                        else None
-                    ),
+                    image_filename,
                     self._embedding_to_bytes(
                         product.embedding
                     ),
@@ -206,32 +211,26 @@ class ProductRepository:
             )
 
     def save_image_and_embedding(
-        self,
-        code: str,
-        image_path: str | Path,
-        embedding: np.ndarray,
+            self,
+            code: str,
+            image_path: str | Path,
+            embedding: np.ndarray,
     ) -> None:
-        """
-        Добавляет новый товар либо обновляет только фотографию
-        и эмбеддинг, сохраняя текущие остатки.
-        """
         normalized_code = self._normalize_code(code)
-
         if not normalized_code:
             raise ValueError("Код товара не может быть пустым")
+
+        # Храним только имя файла — путь пересобирается при чтении
+        # из текущего PRODUCT_IMAGES_DIR, чтобы БД была переносимой.
+        filename = Path(image_path).name
 
         with self._connect() as connection:
             connection.execute(
                 """
                 INSERT INTO products (
-                    code,
-                    sizes_json,
-                    image_path,
-                    embedding,
-                    updated_at
+                    code, sizes_json, image_path, embedding, updated_at
                 )
                 VALUES (?, '{}', ?, ?, CURRENT_TIMESTAMP)
-
                 ON CONFLICT(code) DO UPDATE SET
                     image_path = excluded.image_path,
                     embedding = excluded.embedding,
@@ -239,7 +238,7 @@ class ProductRepository:
                 """,
                 (
                     normalized_code,
-                    str(image_path),
+                    filename,
                     self._embedding_to_bytes(embedding),
                 ),
             )
@@ -364,21 +363,29 @@ class ProductRepository:
             )
 
     def _row_to_product(
-        self,
-        row: sqlite3.Row,
+            self,
+            row: sqlite3.Row,
     ) -> Product:
         raw_sizes = json.loads(
             row["sizes_json"] or "{}"
         )
 
+        stored_path = row["image_path"]
+        image_path: Path | None = None
+
+        if stored_path:
+            # Берём только имя файла — старые записи хранят абсолютный
+            # путь с другой машины, новые хранят только имя.
+            # Полный путь всегда пересобираем из текущей конфигурации.
+            filename = Path(stored_path).name
+            candidate = config.PRODUCT_IMAGES_DIR / filename
+            if candidate.is_file():
+                image_path = candidate
+
         return Product(
             code=row["code"],
             sizes=self._normalize_sizes(raw_sizes),
-            image_path=(
-                Path(row["image_path"])
-                if row["image_path"]
-                else None
-            ),
+            image_path=image_path,
             embedding=self._embedding_from_bytes(
                 row["embedding"]
             ),
