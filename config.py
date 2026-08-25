@@ -16,7 +16,7 @@ GOOGLE_SPREADSHEET_ID = os.environ["GOOGLE_SPREADSHEET_ID"]
 # client_email должен иметь доступ к таблице
 SHEETS_API_SCOPES = "https://www.googleapis.com/auth/spreadsheets.readonly"
 
-BOT_TOKEN = os.environ["BOT_TOKEN_TEST"]
+BOT_TOKEN = os.environ["BOT_TOKEN"]
 # BOT_TOKEN_TEST = os.environ.get("BOT_TOKEN_TEST")  # опционально, для тестового бота
 
 # === Внутренние связи ===
@@ -27,5 +27,5 @@ SHEETS_SET_PATH = DATA_DIR / "sheets.dat"
 DEFAULT_INDEX_PATH = DATA_DIR / "products_index"
 PRODUCTS_DATABASE_PATH = DATA_DIR / "products.db"
 PRODUCT_IMAGES_DIR = DATA_DIR / "product_images"
-BOT_VERSION = "V0.9.2 от 21.08.2026"
+BOT_VERSION = "V0.9.7 от 25.08.2026"
 DEFAULT_XLSX_PATH = DATA_DIR / "✅🔥НАЛИЧИЕ ТОВАРА.xlsx"
