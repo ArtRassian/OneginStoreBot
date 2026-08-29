@@ -418,9 +418,8 @@ async def prepare_database() -> None:
         await asyncio.to_thread(
             excel_reader.update_database
         )
-
     except Exception:
-        logger.warning(
+        logger.exception(  # временно
             "Не удалось полностью обновить базу. "
             "Будут использованы ранее сохранённые данные."
         )

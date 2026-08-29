@@ -766,6 +766,30 @@ def import_products_from_xlsx(
             f"XLSX не найден: {xlsx_path}"
         )
 
+    # Если файл не менялся с последнего успешного импорта —
+    # полностью пропускаем открытие и разбор XLSX. Парсинг файла
+    # со встроенными изображениями сам по себе дорог, и незачем
+    # платить эту цену при каждом запуске, если ничего не изменилось.
+    marker_path = images_directory.parent / ".xlsx_import_marker"
+    file_stat = xlsx_path.stat()
+    current_signature = f"{file_stat.st_mtime_ns}:{file_stat.st_size}"
+
+    if (
+            skip_existing
+            and marker_path.is_file()
+            and repository.count() > 0  # маркер игнорируется, если БД пустая
+    ):
+        previous_signature = marker_path.read_text(
+            encoding="utf-8"
+        ).strip()
+
+        if previous_signature == current_signature:
+            logger.info(
+                "XLSX не изменился с последнего запуска — "
+                "разбор файла пропущен"
+            )
+            return 0
+
     if sheets is None:
         sheets = load_sheets_set()
 
@@ -793,8 +817,6 @@ def import_products_from_xlsx(
     imported = 0
     skipped = 0
 
-    # Считаем существующие коды один раз, до всех циклов,
-    # чтобы не дёргать SQLite на каждое фото.
     existing_codes: set[str] = (
         repository.get_all_codes() if skip_existing else set()
     )
@@ -915,7 +937,6 @@ def import_products_from_xlsx(
                         row_number,
                         code,
                     )
-
     finally:
         workbook.close()
 
@@ -924,6 +945,9 @@ def import_products_from_xlsx(
         imported,
         skipped,
     )
+
+    # Запоминаем сигнатуру файла только после успешного полного прохода.
+    marker_path.write_text(current_signature, encoding="utf-8")
 
     return imported
 
@@ -976,6 +1000,8 @@ def refresh_sizes_from_google(
 
 
 def update_database() -> None:
+    from handlers.database import ProductRepository  # локальный импорт — нужен в рантайме
+
     repository = ProductRepository(
         config.PRODUCTS_DATABASE_PATH
     )
@@ -1009,6 +1035,8 @@ def update_database() -> None:
 
 
 def update_stock_only() -> None:
+    from handlers.database import ProductRepository  # локальный импорт — нужен в рантайме
+
     repository = ProductRepository(
         config.PRODUCTS_DATABASE_PATH
     )

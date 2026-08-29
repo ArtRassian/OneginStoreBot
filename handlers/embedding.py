@@ -22,7 +22,6 @@ import open_clip
 from aiogram import types
 from aiogram.types import FSInputFile
 from PIL import Image
-from transformers import AutoImageProcessor, AutoModel
 
 if TYPE_CHECKING:
     from handlers.database import Product, ProductRepository

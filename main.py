@@ -59,8 +59,8 @@ def configure_logging() -> None:
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("huggingface_hub").setLevel(logging.WARNING)
-    logging.getLogger("transformers").setLevel(logging.WARNING)
     logging.getLogger("open_clip").setLevel(logging.WARNING)
+    logging.getLogger("root").setLevel(logging.WARNING)
 
     # Для собственных обработчиков можно оставить DEBUG.
     logging.getLogger("handlers").setLevel(logging.DEBUG)
@@ -89,11 +89,12 @@ def create_dispatcher() -> Dispatcher:
 async def main() -> None:
     dispatcher = create_dispatcher()
     try:
-        await prepare_database()
-
-        # Прогреваем модель заранее — синхронная тяжёлая операция
-        # выполняется в отдельном потоке, не блокируя event loop.
-        await asyncio.to_thread(preload_model)
+        # Обновление базы и загрузка модели независимы друг от друга —
+        # выполняем параллельно, чтобы не ждать их по очереди.
+        await asyncio.gather(
+            prepare_database(),
+            asyncio.to_thread(preload_model),
+        )
 
         logger.info("Бот запущен и готов к работе")
         await dispatcher.start_polling(

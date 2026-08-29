@@ -14,10 +14,10 @@ PHOTO_SEARCH_RESULTS = 3
 GOOGLE_API_JSON = "data/solar-fuze-470216-g2-4c17ccf8372e.json"  # путь не секрет, но сам файл — да (см. .gitignore)
 GOOGLE_SPREADSHEET_ID = os.environ["GOOGLE_SPREADSHEET_ID"]
 # client_email должен иметь доступ к таблице
-SHEETS_API_SCOPES = "https://www.googleapis.com/auth/spreadsheets.readonly"
-
-BOT_TOKEN = os.environ["BOT_TOKEN"]
-# BOT_TOKEN_TEST = os.environ.get("BOT_TOKEN_TEST")  # опционально, для тестового бота
+SHEETS_API_SCOPES = [
+    "https://www.googleapis.com/auth/spreadsheets.readonly"
+]
+BOT_TOKEN = os.environ["BOT_TOKEN_TEST"]
 
 # === Внутренние связи ===
 # === НЕ ТРОГАТЬ ЕСЛИ НЕ ЗНАЕШЬ! ===
