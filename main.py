@@ -1,73 +1,37 @@
 """
 Точка входа приложения.
 
-Создаёт Bot и Dispatcher, обновляет локальную базу,
-перестраивает поисковый индекс, подключает роутеры
-и запускает polling.
+Создаёт Bot и Dispatcher, обновляет локальную базу, перестраивает
+поисковый индекс, подключает роутеры и запускает polling.
 """
-
-import os
-
-from handlers.embedding import preload_model
-
-os.environ["HF_HUB_OFFLINE"] = "1"
-os.environ["TRANSFORMERS_OFFLINE"] = "1"
-
 
 import asyncio
 import logging
+import sys
 
-import colorlog
-from aiogram import Dispatcher
-from handlers import excel_reader
-from handlers.album import router as album_router
-from handlers.commands import router as commands_router
-from handlers.database import prepare_database
-from handlers.photo import (
-    rebuild_search_index,
-    router as photo_router,
-)
-from bot_instance import bot
+from logging_setup import setup_logging, timed
 
+# Логирование настраиваем до тяжёлых импортов (torch, open_clip и т.д.),
+# чтобы всё, что происходит при загрузке, уже выводилось в едином формате.
+setup_logging()
+logger = logging.getLogger("main")
 
-def configure_logging() -> None:
-    """
-    Настраивает цветной вывод логов.
-    """
+try:
+    import config
+except RuntimeError as error:  # ConfigError
+    logger.critical("Ошибка конфигурации: %s", error)
+    sys.exit(1)
 
-    handler = colorlog.StreamHandler()
-    handler.setFormatter(
-        colorlog.ColoredFormatter(
-            "%(asctime)s | %(log_color)s%(levelname)-8s%(reset)s | %(name)s | %(message)s",
-            datefmt="%Y-%m-%d %H:%M:%S",
-            log_colors={
-                "DEBUG": "cyan",
-                "INFO": "green",
-                "WARNING": "yellow",
-                "ERROR": "red",
-                "CRITICAL": "bold_red",
-            },
-        )
-    )
-    root_logger = logging.getLogger()
-    root_logger.handlers.clear()
-    root_logger.addHandler(handler)
-    root_logger.setLevel(logging.INFO)
+with timed(logger, "Импорт библиотек и модулей"):
+    from aiogram import Dispatcher
+    from aiogram.exceptions import TelegramUnauthorizedError
 
-    # Скрываем технические сообщения сторонних библиотек.
-    logging.getLogger("PIL").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("huggingface_hub").setLevel(logging.WARNING)
-    logging.getLogger("open_clip").setLevel(logging.WARNING)
-    logging.getLogger("root").setLevel(logging.WARNING)
-
-    # Для собственных обработчиков можно оставить DEBUG.
-    logging.getLogger("handlers").setLevel(logging.DEBUG)
-
-
-configure_logging()
-logger = logging.getLogger(__name__)
+    from bot_instance import bot
+    from handlers.album import router as album_router
+    from handlers.commands import router as commands_router
+    from handlers.database import prepare_database, repository
+    from handlers.embedding import preload_model
+    from handlers.photo import router as photo_router
 
 
 def create_dispatcher() -> Dispatcher:
@@ -76,7 +40,6 @@ def create_dispatcher() -> Dispatcher:
     Порядок важен: обработчик альбомов должен находиться
     раньше обработчика одиночных фотографий.
     """
-
     dispatcher = Dispatcher()
 
     dispatcher.include_router(album_router)
@@ -86,20 +49,45 @@ def create_dispatcher() -> Dispatcher:
     return dispatcher
 
 
+def log_preflight() -> None:
+    """
+    Коротко сообщает о состоянии данных перед обновлением базы.
+    (Об отсутствии XLSX и ключа Google сообщит само обновление базы.)
+    """
+    if not config.SHEETS_SET_PATH.is_file():
+        logger.warning(
+            "Нет списка листов (%s): добавьте их командой /add_sheet",
+            config.SHEETS_SET_PATH.name,
+        )
+    logger.info("В базе товаров: %d", repository.count())
+
+
 async def main() -> None:
     dispatcher = create_dispatcher()
     try:
-        # Обновление базы и загрузка модели независимы друг от друга —
-        # выполняем параллельно, чтобы не ждать их по очереди.
-        await asyncio.gather(
-            prepare_database(),
-            asyncio.to_thread(preload_model),
-        )
+        # Заодно проверяем, что токен рабочий, и показываем, какой это бот.
+        try:
+            me = await bot.get_me()
+        except TelegramUnauthorizedError:
+            logger.critical("Telegram отклонил токен бота: проверьте BOT_TOKEN")
+            return
+        logger.info("Бот @%s, версия %s", me.username, config.BOT_VERSION)
+
+        log_preflight()
+
+        with timed(logger, "Обновление базы товаров"):
+            await prepare_database()
+
+        # Прогреваем модель заранее — синхронная тяжёлая операция
+        # выполняется в отдельном потоке, не блокируя event loop.
+        with timed(logger, "Загрузка модели эмбеддингов"):
+            await asyncio.to_thread(preload_model)
 
         logger.info("Бот запущен и готов к работе")
         await dispatcher.start_polling(
             bot,
             allowed_updates=dispatcher.resolve_used_update_types(),
+            drop_pending_updates=config.DROP_PENDING_UPDATES,
         )
     finally:
         await bot.session.close()
@@ -109,6 +97,5 @@ async def main() -> None:
 if __name__ == "__main__":
     try:
         asyncio.run(main())
-
     except KeyboardInterrupt:
-        logger.info("Бот остановлен пользователем")
+        logger.info("Бот остановлен")

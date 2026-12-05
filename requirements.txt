@@ -1,0 +1,17 @@
+# torch и torchvision ставятся отдельно (CPU-сборка), см. .github/workflows/run-bot.yml.
+# Локально: pip install torch torchvision
+aiogram>=3.4,<4
+aiogram-media-group
+python-dotenv
+colorlog
+numpy
+pillow
+faiss-cpu
+open_clip_torch
+# на случай, если модели open_clip нужны токенизаторы HF
+transformers
+openpyxl
+google-api-python-client
+google-auth
+pyzbar
+imageio
