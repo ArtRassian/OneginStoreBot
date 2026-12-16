@@ -1,0 +1,100 @@
+name: Run bot
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Сколько минут держать бота запущенным (включая старт)"
+        default: "15"
+        type: string
+      save_data:
+        description: "Сохранить в репозиторий базу товаров (products.db и фото) после остановки"
+        default: false
+        type: boolean
+
+# Новый запуск отменяет предыдущий, чтобы не было Conflict с одним токеном.
+concurrency:
+  group: telegram-bot
+  cancel-in-progress: true
+
+# Нужно только для сохранения data/sheets.dat (и, по желанию, базы) обратно в репозиторий.
+permissions:
+  contents: write
+
+env:
+  PYTHONUNBUFFERED: "1"
+  LOG_LEVEL: INFO
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90   # страховка
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: System packages (для pyzbar)
+        run: sudo apt-get update && sudo apt-get install -y libzbar0
+
+      - name: Python packages
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: Cache Hugging Face model
+        id: hf-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-moda-fashion-v1
+
+      - name: Download model (только если нет в кэше)
+        if: steps.hf-cache.outputs.cache-hit != 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}   # нужен только если модель закрытая
+        run: |
+          python -c "import open_clip; open_clip.create_model_and_transforms('hf-hub:HopitAI/moda-fashion-deepfashion2')"
+
+      - name: Google credentials
+        env:
+          GOOGLE_API_JSON: ${{ secrets.GOOGLE_API_JSON }}
+        run: |
+          mkdir -p data
+          printf '%s' "$GOOGLE_API_JSON" > data/solar-fuze-470216-g2-4c17ccf8372e.json
+
+      - name: Start bot
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          GOOGLE_SPREADSHEET_ID: ${{ secrets.GOOGLE_SPREADSHEET_ID }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          # SIGINT вместо SIGTERM: бот корректно закроет сессию Telegram.
+          timeout -s INT "${MINUTES}m" python main.py || [ $? -eq 124 ]
+
+      # Выполняется и после ручной остановки запуска. Список листов
+      # (/add_sheet, /delete_sheet) хранится в data/sheets.dat и иначе
+      # пропал бы вместе с раннером.
+      - name: Save data back to repository
+        if: always()
+        continue-on-error: true
+        env:
+          SAVE_DATA: ${{ inputs.save_data }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -f data/sheets.dat ] && git add -f data/sheets.dat
+          if [ "$SAVE_DATA" = "true" ]; then
+            # Только явные пути: ключ Google в data/ в репозиторий попасть не должен.
+            git add data/products.db data/product_images 2>/dev/null || true
+          fi
+          if git diff --cached --quiet; then
+            echo "Изменений данных нет"
+          else
+            git commit -m "Update bot data [skip ci]"
+            git push
+          fi
