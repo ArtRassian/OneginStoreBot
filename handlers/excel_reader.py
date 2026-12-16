@@ -1028,12 +1028,14 @@ def update_database() -> None:
             updated, missing = refresh_sizes_from_google(
                 repository=repository,
             )
-        except Exception:
+        except Exception as error:
             logger.warning(
                 "Google Sheets недоступен, используются последние "
-                "сохранённые остатки",
-                exc_info=True,
+                "сохранённые остатки: %s: %.300s",
+                type(error).__name__,
+                error,
             )
+            logger.debug("Подробности ошибки Google Sheets", exc_info=True)
 
     logger.info(
         "Обновление завершено: "

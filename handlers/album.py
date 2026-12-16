@@ -5,9 +5,10 @@
 как если бы это были одиночные фото (обрезка штрихкода).
 
 Если подпись есть, сообщение рассматривается как «отправная карточка»:
-для каждого фото (кроме фото со штрихкодом) ищется похожий товар, код товара
-добавляется в подпись, а затем отдельным альбомом отправляются карточки
-найденных товаров.
+для каждого фото ищется штрихкод/QR. Такое фото только обрезается (поиск по
+базе для него не выполняется). Для остальных фото ищется похожий товар, код
+товара добавляется в подпись, а затем отдельным альбомом отправляются
+карточки найденных товаров.
 """
 
 from __future__ import annotations
@@ -20,18 +21,24 @@ from aiogram.types import BufferedInputFile, FSInputFile
 from aiogram.utils.media_group import MediaGroupBuilder
 from aiogram_media_group import media_group_handler
 
-from bot_instance import bot
-from handlers import barcode_utils
 from handlers.embedding import ProductMatch
-from handlers.photo import find_most_similar_product_by_bytes, handle_photo
+from handlers.photo import (
+    crop_barcode,
+    detect_code_safe,
+    find_most_similar_product_by_bytes,
+    handle_photo,
+)
+from handlers.telegram_io import (
+    FAILED_REACTION,
+    PROCESSED_REACTION,
+    answer_with_retry,
+    call_with_retry,
+    download_photo,
+    react,
+)
 
 router = Router()
 logger = logging.getLogger(__name__)
-
-
-async def _download_photo(message: types.Message) -> bytes:
-    downloaded = await bot.download(message.photo[-1].file_id)
-    return downloaded.read()
 
 
 async def _answer_photos(
@@ -45,18 +52,24 @@ async def _answer_photos(
     """
     if not photos:
         if caption:
-            await message.answer(caption)
+            await answer_with_retry(message, caption)
         return
 
     if len(photos) == 1:
-        await message.answer_photo(photos[0], caption=caption)
+        await call_with_retry(
+            lambda: message.answer_photo(photos[0], caption=caption),
+            description="отправка фото",
+        )
         return
 
     album_builder = MediaGroupBuilder(caption=caption)
     for photo in photos:
         album_builder.add_photo(media=photo)
 
-    await message.answer_media_group(media=album_builder.build())
+    await call_with_retry(
+        lambda: message.answer_media_group(media=album_builder.build()),
+        description="отправка альбома",
+    )
 
 
 @router.message(F.media_group_id, F.content_type.in_({"photo"}))
@@ -80,32 +93,72 @@ async def album_handler(messages: list[types.Message]) -> None:
             None,
         )
 
-        # Скачиваем все фото параллельно; порядок результатов сохраняется.
-        photos = await asyncio.gather(*(_download_photo(m) for m in messages))
+        # Скачиваем все фото параллельно. Одна сетевая ошибка не должна
+        # ронять весь альбом: собираем результаты вместе с исключениями
+        # и обрабатываем то, что скачалось.
+        download_results = await asyncio.gather(
+            *(download_photo(m) for m in messages),
+            return_exceptions=True,
+        )
 
         codes_caption = ""
         product_matches: list[ProductMatch] = []
+        # Что отправим обратно в альбоме: штрихкоды обрезаны, остальное как есть.
+        outgoing_photos: list[bytes] = []
 
-        for position, photo_bytes in enumerate(photos, start=1):
-            has_barcode = await asyncio.to_thread(
-                barcode_utils.image_reader,
-                photo_bytes,
-            )
-            if has_barcode:
-                continue
-
-            product_match = await find_most_similar_product_by_bytes(photo_bytes)
-
-            if product_match is None:
+        for position, (single_message, result) in enumerate(
+            zip(messages, download_results),
+            start=1,
+        ):
+            if isinstance(result, BaseException):
                 logger.warning(
-                    "Альбом: для фото %d из %d похожий товар не найден",
+                    "Альбом: фото %d из %d не скачалось: %r",
                     position,
-                    len(photos),
+                    len(messages),
+                    result,
                 )
+                await react(single_message, FAILED_REACTION)
                 continue
 
-            codes_caption += f"{product_match.product.code}\n"
-            product_matches.append(product_match)
+            photo_bytes = result
+
+            try:
+                code = await detect_code_safe(photo_bytes)
+
+                if code is not None:
+                    logger.info(
+                        "Альбом: фото %d из %d — %s, только обрезка",
+                        position,
+                        len(messages),
+                        code.type,
+                    )
+                    outgoing_photos.append(await crop_barcode(photo_bytes, code))
+                else:
+                    outgoing_photos.append(photo_bytes)
+
+                    product_match = await find_most_similar_product_by_bytes(
+                        photo_bytes
+                    )
+
+                    if product_match is None:
+                        logger.warning(
+                            "Альбом: для фото %d из %d похожий товар не найден",
+                            position,
+                            len(messages),
+                        )
+                    else:
+                        codes_caption += f"{product_match.product.code}\n"
+                        product_matches.append(product_match)
+
+            except Exception:
+                logger.exception(
+                    "Альбом: фото %d из %d не обработано",
+                    position,
+                    len(messages),
+                )
+                await react(single_message, FAILED_REACTION)
+            else:
+                await react(single_message, PROCESSED_REACTION)
 
         full_caption = (
             f"{codes_caption}{original_caption}"
@@ -115,7 +168,7 @@ async def album_handler(messages: list[types.Message]) -> None:
 
         await _answer_photos(
             messages[0],
-            [BufferedInputFile(ph, filename="photo.jpg") for ph in photos],
+            [BufferedInputFile(ph, filename="photo.jpg") for ph in outgoing_photos],
             full_caption,
         )
 
@@ -137,10 +190,16 @@ async def album_handler(messages: list[types.Message]) -> None:
 
         logger.info(
             "Альбом обработан: фото %d, найдено товаров %d",
-            len(photos),
+            len(messages),
             len(product_matches),
         )
 
     except Exception:
         logger.exception("Не удалось обработать альбом")
-        await messages[0].answer("Не удалось обработать альбом.")
+        try:
+            await answer_with_retry(
+                messages[0],
+                "Не удалось обработать альбом.",
+            )
+        except Exception:
+            logger.exception("Не удалось отправить сообщение об ошибке")

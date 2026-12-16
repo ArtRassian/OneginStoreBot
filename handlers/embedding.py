@@ -24,6 +24,8 @@ from aiogram import types
 from aiogram.types import FSInputFile
 from PIL import Image
 
+from handlers.telegram_io import call_with_retry
+
 if TYPE_CHECKING:
     from handlers.database import Product, ProductRepository
 
@@ -401,9 +403,12 @@ async def resend_photo_with_product_code(
             + html.escape(original_caption)
         )
 
-    await message.answer_photo(
-        photo=message.photo[-1].file_id,
-        caption=caption,
+    await call_with_retry(
+        lambda: message.answer_photo(
+            photo=message.photo[-1].file_id,
+            caption=caption,
+        ),
+        description="отправка фото с кодом товара",
     )
 
 
@@ -428,14 +433,20 @@ async def send_product_card(
         product.image_path is None
         or not product.image_path.is_file()
     ):
-        await message.answer(caption)
+        await call_with_retry(
+            lambda: message.answer(caption),
+            description="отправка карточки товара",
+        )
         return
 
-    await message.answer_photo(
-        photo=FSInputFile(
-            product.image_path
+    await call_with_retry(
+        lambda: message.answer_photo(
+            photo=FSInputFile(
+                product.image_path
+            ),
+            caption=caption,
         ),
-        caption=caption,
+        description="отправка карточки товара",
     )
 
 async def search_products_by_telegram_photo(

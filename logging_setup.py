@@ -69,11 +69,27 @@ def _build_formatter(stream) -> logging.Formatter:
     return logging.Formatter(LOG_FORMAT, datefmt=DATE_FORMAT)
 
 
+class _DropRootChatter(logging.Filter):
+    """
+    open_clip пишет подробности загрузки модели прямо в корневой логгер
+    (`logging.info(...)`), из-за чего в логе появляются строки `| root |`.
+    Скрываем их ниже WARNING, пока включён не DEBUG.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not (
+            record.name == "root"
+            and record.levelno < logging.WARNING
+            and logging.getLogger().level > logging.DEBUG
+        )
+
+
 def setup_logging() -> None:
     """Настраивает корневой логгер. Безопасно вызывать повторно."""
     stream = sys.stdout
     handler = logging.StreamHandler(stream)
     handler.setFormatter(_build_formatter(stream))
+    handler.addFilter(_DropRootChatter())
 
     root = logging.getLogger()
     root.handlers.clear()

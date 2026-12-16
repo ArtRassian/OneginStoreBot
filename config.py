@@ -48,8 +48,9 @@ BOT_VERSION = "V0.9.7 от 25.08.2026"
 # записывается из секрета GOOGLE_API_JSON).
 GOOGLE_API_JSON = str(DATA_DIR / "solar-fuze-470216-g2-4c17ccf8372e.json")
 GOOGLE_SPREADSHEET_ID = _require("GOOGLE_SPREADSHEET_ID")
-# client_email должен иметь доступ к таблице
-SHEETS_API_SCOPES = "https://www.googleapis.com/auth/spreadsheets.readonly"
+# client_email должен иметь доступ к таблице.
+# Именно список: если передать строку, библиотека Google разобьёт её на символы.
+SHEETS_API_SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"]
 
 BOT_TOKEN = _require("BOT_TOKEN_TEST", "BOT_TOKEN")
 

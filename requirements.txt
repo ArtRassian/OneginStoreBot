@@ -14,4 +14,3 @@ openpyxl
 google-api-python-client
 google-auth
 pyzbar
-imageio
